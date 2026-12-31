@@ -1,0 +1,94 @@
+@inject LuminariaSessionService Session
+
+<section class="login-screen" aria-label="Inicio de sesión">
+    <div class="login-shell">
+        <div class="login-brand">
+            <div class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9 18h6" />
+                    <path d="M10 22h4" />
+                    <path d="M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z" />
+                </svg>
+            </div>
+            <div>
+                <span class="eyebrow">Ilustre Municipalidad de Iquique · Prototipo Real</span>
+                <h1>Luminaria</h1>
+                <p class="login-subtitle">
+                    Control, simulación y conciliación de facturación de alumbrado público
+                    en <strong>.NET 10 + Blazor Server + CSS nativo</strong> con trazabilidad para Control Interno y Contraloría (CGR).
+                </p>
+            </div>
+
+            <div class="login-highlights">
+                <div class="login-pill">
+                    <strong>@Session.Postes.Count postes</strong>
+                    <span>Distribuidos por población</span>
+                </div>
+                <div class="login-pill">
+                    <strong>D.S. N° 1/2022</strong>
+                    <span>Norma Lumínica + TE-2</span>
+                </div>
+                <div class="login-pill">
+                    <strong>3-Way Match</strong>
+                    <span>Catastro vs. Contrato vs. CGE</span>
+                </div>
+            </div>
+
+            <p class="login-disclaimer">
+                Ejecutándose en <strong>C# / .NET 10 / Blazor Server</strong> con arquitectura <code>Repository + Service + DI</code>.
+                Los postes y facturas son <code>SIMULACION_REGLAMENTADA</code>; la población INE (<code>199.587 hab.</code>) es referencia oficial.
+            </p>
+        </div>
+
+        <div class="login-card">
+            <div class="card-header-compact">
+                <h2>Iniciar sesión (Modo Demo MVP)</h2>
+                <p>Selecciona un perfil municipal precargado para recorrer el flujo completo sin bloqueos.</p>
+            </div>
+
+            <div class="login-form">
+                <label class="field">
+                    <span>Perfil municipal</span>
+                    <select @bind="SelectedUserId">
+                        @foreach (var u in Session.Catalogo.GetUsuarios())
+                        {
+                            <option value="@u.Id">@u.Etiqueta — @u.Nombre</option>
+                        }
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Correo institucional</span>
+                    <input type="email" value="@SelectedUser.Email" readonly />
+                </label>
+                <label class="field">
+                    <span>Clave demo</span>
+                    <input type="password" @bind="PasswordDemo" />
+                </label>
+                <button type="button" class="btn btn-primary btn-block" @onclick="Entrar">Ingresar a Luminaria</button>
+            </div>
+
+            <div class="login-role-grid" aria-label="Acceso rápido por rol">
+                @foreach (var u in Session.Catalogo.GetUsuarios())
+                {
+                    <button type="button"
+                            class="role-quick-btn @(SelectedUserId == u.Id ? "selected" : "")"
+                            @onclick="() => SelectedUserId = u.Id">
+                        <strong>@u.Etiqueta</strong>
+                        <span>@u.Rol</span>
+                    </button>
+                }
+            </div>
+        </div>
+    </div>
+</section>
+
+@code {
+    private string SelectedUserId { get; set; } = "u1";
+    private string PasswordDemo { get; set; } = "demo-mvp-2026";
+
+    private UsuarioDemo SelectedUser =>
+        Session.Catalogo.GetUsuarios().FirstOrDefault(u => u.Id == SelectedUserId)
+        ?? Session.Catalogo.GetUsuarios()[0];
+
+    private void Entrar() => Session.Login(SelectedUser);
+}

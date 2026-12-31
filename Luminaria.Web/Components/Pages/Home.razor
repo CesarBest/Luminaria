@@ -1,0 +1,203 @@
+﻿@page "/"
+@implements IDisposable
+@inject LuminariaSessionService Session
+@inject NavigationManager Nav
+
+@{
+    var m = Session.GetResumen();
+    var heroClass = m.Semaforo == "GREEN" ? "hero-green" : m.Semaforo == "AMBER" ? "hero-amber" : "hero-red";
+    var heroTitle = m.Semaforo == "GREEN"
+        ? "Pago listo para decreto municipal"
+        : m.Semaforo == "AMBER"
+            ? "Aprobar solo con observaciones técnicas"
+            : m.IsReal && m.Unicos.Count == 0
+                ? "Decreto bloqueado — Sin postes verificados en Auditoría Real"
+                : $"Decreto bloqueado — Sobrecobro detectado ({Fmt.Clp(m.BrechaClp)})";
+
+    var heroDesc = m.IsReal && m.Unicos.Count == 0
+        ? "Como los postes de la muestra están marcados SIMULACION_REGLAMENTADA, el motor en C# los excluye del monto exigible ($0). Cambia a Laboratorio / Demo para recorrer todo el flujo."
+        : $"Cruce 3-Way Match sobre {m.Unicos.Count} poste(s) únicos depurados (periodo {Session.Catalogo.Periodo}, {Session.Catalogo.FolioDte}). Brecha energética: {(m.BrechaKwh >= 0 ? "+" : "")}{Fmt.Num(m.BrechaKwh)} kWh ({(m.BrechaPct >= 0 ? "+" : "")}{Fmt.Num(m.BrechaPct, 1)}%).";
+
+    var topMotivos = m.TodasAlertas
+        .OrderByDescending(a => a.Sobrecobro)
+        .ThenBy(a => a.Severidad == "CRITICA" ? 0 : 1)
+        .Take(3)
+        .ToList();
+
+    var costoHabMuestra = m.Unicos.Count > 0 ? (double)m.TotalTeorico / Session.Catalogo.PoblacionTotal : 0;
+}
+
+<div class="stack">
+    <div class="hero-semaphore @heroClass">
+        <div>
+            <div class="hero-kicker">Decisión Ejecutiva · @Session.Catalogo.Comuna · @Session.Catalogo.Periodo</div>
+            <h3>@heroTitle</h3>
+            <p>@heroDesc</p>
+        </div>
+        <div class="hero-actions">
+            <a class="btn" style="background:rgba(255,255,255,0.16); border-color:rgba(255,255,255,0.35); color:#fff;" href="conciliacion">Ver 3-Way Match</a>
+            <a class="btn" style="background:#fff; color:#0f172a; border-color:#fff;" href="contrapropuesta">Ir a Contrapropuesta</a>
+        </div>
+    </div>
+
+    <div class="grid grid-5">
+        <div class="kpi-card">
+            <div class="kpi-label">1. Cobrado por CGE</div>
+            <div class="kpi-value">@Fmt.Clp(m.TotalFacturado)</div>
+            <div class="kpi-sub">@Fmt.Num(m.KwhCobTotal) kWh · @m.TotalElegibles reg.</div>
+        </div>
+        <div class="kpi-card kpi-green">
+            <div class="kpi-label">2. Calculado Municipio</div>
+            <div class="kpi-value">@Fmt.Clp(m.TotalTeorico)</div>
+            <div class="kpi-sub">@Fmt.Num(m.KwhTeorTotal) kWh · @m.Unicos.Count únicos</div>
+        </div>
+        <div class="kpi-card @(m.BrechaClp > 0 ? "kpi-red" : "kpi-green")">
+            <div class="kpi-label">3. Riesgo de Sobrepago</div>
+            <div class="kpi-value">@(m.BrechaClp > 0 ? "+" : "")@Fmt.Clp(m.BrechaClp)</div>
+            <div class="kpi-sub">@(m.BrechaClpPct >= 0 ? "+" : "")@Fmt.Num(m.BrechaClpPct, 1)% sobre teórico</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-label">4. Aceptado vs. Retenido</div>
+            <div class="kpi-value">@Fmt.Clp(m.TotalTeorico)</div>
+            <div class="kpi-sub">Retenido/obj.: <strong>@Fmt.Clp(Math.Max(0, m.BrechaClp))</strong></div>
+        </div>
+        <div class="kpi-card @(m.PctDs1 < 50 ? "kpi-amber" : "kpi-green")">
+            <div class="kpi-label">5. % LED y D.S. N° 1/2022</div>
+            <div class="kpi-value">@Fmt.Num(m.PctLed, 0)% LED</div>
+            <div class="kpi-sub">Cumpl. D.S. 1: @Fmt.Num(m.PctDs1, 0)% · $@costoHabMuestra.ToString("0.00")/hab.</div>
+        </div>
+    </div>
+
+    <div class="grid grid-2">
+        <div class="card">
+            <div class="card-header">
+                <div>
+                    <div class="card-title">Top 3 motivos de la diferencia (en lenguaje simple)</div>
+                    <div class="card-subtitle">Resumen ejecutivo antes de aprobar o retener el pago.</div>
+                </div>
+                <a class="btn btn-sm" href="mapa">Abrir mapa</a>
+            </div>
+            @if (topMotivos.Count == 0)
+            {
+                <div class="callout callout-green">No hay alertas activas en el modo seleccionado.</div>
+            }
+            else
+            {
+                <div class="reason-list">
+                    @foreach (var a in topMotivos)
+                    {
+                        <div class="reason-item">
+                            <div>
+                                <strong>@a.PosteId — @a.Titulo</strong>
+                                <span>@a.Detalle</span>
+                            </div>
+                            <div style="text-align:right; flex-shrink:0;">
+                                <span class="badge @(a.Severidad == "CRITICA" ? "badge-red" : "badge-amber")">@a.Severidad</span>
+                                @if (a.Sobrecobro > 0)
+                                {
+                                    <div style="font-weight:800; color:var(--red); margin-top:4px;">+@Fmt.Clp(a.Sobrecobro)</div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <div>
+                    <div class="card-title">Mapa de calor por macro-zona (Iquique)</div>
+                    <div class="card-subtitle">Haz clic en cualquier zona para enfocarla en OpenStreetMap / Leaflet.</div>
+                </div>
+                <span class="badge badge-blue">199.587 hab. INE</span>
+            </div>
+            <div class="grid grid-2" style="gap:10px;">
+                @foreach (var z in Session.Catalogo.GetMacroZonas())
+                {
+                    var zRows = m.Rows.Where(r => r.Poste.MacrozonaId == z.Id).ToList();
+                    var zCrit = m.TodasAlertas.Count(a => a.MacrozonaId == z.Id && a.Severidad == "CRITICA" && !a.Resuelta);
+                    var zAdv = m.TodasAlertas.Count(a => a.MacrozonaId == z.Id && a.Severidad == "ADVERTENCIA" && !a.Resuelta);
+                    var zBrecha = zRows.Sum(r => r.BrechaClp);
+                    var sev = zCrit > 0 ? "sev-red" : zAdv > 0 ? "sev-amber" : "sev-green";
+                    <div class="zone-tile @sev" @onclick="() => JumpToZone(z.Id)">
+                        <div class="zone-tile-top">
+                            <strong style="font-size:12.5px;">@z.Nombre.Split('/')[0].Trim()</strong>
+                            @if (zCrit > 0)
+                            {
+                                <span class="badge badge-red">@zCrit crítica</span>
+                            }
+                            else if (zAdv > 0)
+                            {
+                                <span class="badge badge-amber">@zAdv obs.</span>
+                            }
+                            else
+                            {
+                                <span class="badge badge-green">OK</span>
+                            }
+                        </div>
+                        <div style="font-size:11.5px; color:var(--text-muted);">
+                            @Fmt.Int(z.Poblacion) hab. · @zRows.Count poste(s)
+                        </div>
+                        <div style="font-size:12.5px; font-weight:700; margin-top:4px; color:@(zBrecha > 0 ? "var(--red)" : "var(--text)");">
+                            Brecha: @(zBrecha > 0 ? "+" : "")@Fmt.Clp(zBrecha)
+                        </div>
+                    </div>
+                }
+            </div>
+            <div class="callout callout-blue mt-12">
+                <strong>Prototipo completo por población:</strong> incluye <strong>@Session.Postes.Count postes ficticios</strong> distribuidos proporcionalmente sobre calles reales de Iquique (12 del seed oficial PRD + 48 adicionales) para mostrar el flujo de inicio a fin.
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <div class="card-title">Trazabilidad de firmas previas (circuito municipal)</div>
+                <div class="card-subtitle">Flujo secuencial hasta congelar el mes y cerrar la Nota de Crédito.</div>
+            </div>
+            <span class="status-chip">@m.EstadoPeriodo</span>
+        </div>
+        <div class="stepper">
+            <div class="step-box done">
+                <div class="step-num">Paso 1</div>
+                <strong style="font-size:13px;">SIG / Aseo</strong>
+                <span style="font-size:11.5px; color:var(--text-muted);">Catastro cargado (@Session.Postes.Count)</span>
+            </div>
+            <div class="step-box @(Session.Approvals.Tecnico ? "done" : m.Bloqueos.Count > 0 ? "blocked" : "current")">
+                <div class="step-num">Paso 2</div>
+                <strong style="font-size:13px;">ITO / Eléctrico</strong>
+                <span style="font-size:11.5px; color:var(--text-muted);">@(Session.Approvals.Tecnico ? "Visado" : m.Bloqueos.Count > 0 ? "Bloqueado" : "Pendiente")</span>
+            </div>
+            <div class="step-box @(Session.Approvals.Control ? "done" : Session.Approvals.Tecnico ? "current" : "")">
+                <div class="step-num">Paso 3</div>
+                <strong style="font-size:13px;">Control Interno</strong>
+                <span style="font-size:11.5px; color:var(--text-muted);">@(Session.Approvals.Control ? "Visado" : "Pendiente")</span>
+            </div>
+            <div class="step-box @(Session.Approvals.Daf ? "done" : Session.Approvals.Control ? "current" : "")">
+                <div class="step-num">Paso 4</div>
+                <strong style="font-size:13px;">Finanzas (DAF)</strong>
+                <span style="font-size:11.5px; color:var(--text-muted);">@(Session.Approvals.Daf ? "Imputado" : "Pendiente")</span>
+            </div>
+            <div class="step-box @(Session.Frozen is not null || Session.Approvals.Alcaldia ? "done" : Session.Approvals.Daf ? "current" : "")">
+                <div class="step-num">Paso 5</div>
+                <strong style="font-size:13px;">Alcaldía / Cierre</strong>
+                <span style="font-size:11.5px; color:var(--text-muted);">@(Session.Frozen is not null ? (Session.NotaCredito is not null ? "Cerrado NC" : "Congelado") : Session.Approvals.Alcaldia ? "Decretado" : "Pendiente")</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    protected override void OnInitialized() => Session.OnChange += HandleChange;
+    private void HandleChange() => InvokeAsync(StateHasChanged);
+
+    private void JumpToZone(string zoneId)
+    {
+        Session.PendingFocusZoneId = zoneId;
+        Nav.NavigateTo("mapa");
+    }
+
+    public void Dispose() => Session.OnChange -= HandleChange;
+}

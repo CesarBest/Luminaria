@@ -1,0 +1,184 @@
+@page "/contrapropuesta"
+@implements IDisposable
+@inject LuminariaSessionService Session
+@inject IJSRuntime JS
+
+@{
+    var m = Session.GetResumen();
+    var canSignTecnico = m.Bloqueos.Count == 0 && Session.Frozen is null && !Session.Approvals.Tecnico;
+    var canSignControl = Session.Approvals.Tecnico && m.Bloqueos.Count == 0 && Session.Frozen is null && !Session.Approvals.Control;
+    var canSignDaf = Session.Approvals.Control && m.Bloqueos.Count == 0 && Session.Frozen is null && !Session.Approvals.Daf;
+    var canSignAlcaldia = Session.Approvals.Daf && m.Bloqueos.Count == 0 && Session.Frozen is null && !Session.Approvals.Alcaldia;
+    var canFreeze = Session.Approvals.Alcaldia && Session.Frozen is null;
+
+    var itemRows = m.Rows
+        .Where(r => r.BrechaClp != 0 || r.Alertas.Any(a => a.Severidad == "CRITICA"))
+        .ToList();
+}
+
+<div class="stack">
+    @if (m.Bloqueos.Count > 0 && Session.Frozen is null)
+    {
+        <div class="callout callout-red no-print">
+            <strong>Reglas de bloqueo activas (REQ-F01 a REQ-F03):</strong>
+            <ul style="margin:6px 0 6px 18px; padding:0;">
+                @foreach (var b in m.Bloqueos)
+                {
+                    <li>@b</li>
+                }
+            </ul>
+            @if (m.CriticasAbiertas.Count > 0)
+            {
+                <button type="button" class="btn btn-sm btn-primary" @onclick="Session.ResolveAllCriticalAlerts">
+                    Desbloquear flujo (respaldar @m.CriticasAbiertas.Count crítica(s) con acta demo)
+                </button>
+            }
+        </div>
+    }
+
+    <div class="card no-print">
+        <div class="card-header">
+            <div>
+                <div class="card-title">Circuito de firmas, congelamiento y Nota de Crédito</div>
+                <div class="card-subtitle">Estado actual del periodo: <strong>@m.EstadoPeriodo</strong></div>
+            </div>
+            <div class="flex-row">
+                <button type="button" class="btn btn-sm" @onclick="() => ExportCsvAsync(m)">Exportar CSV</button>
+                <button type="button" class="btn btn-sm" @onclick="() => ExportJsonAsync(m)">Exportar JSON</button>
+                <button type="button" class="btn btn-primary btn-sm" @onclick="PrintAsync">Imprimir / PDF</button>
+            </div>
+        </div>
+
+        <div class="flex-row">
+            <button type="button" class="btn btn-sm @(Session.Approvals.Tecnico ? "btn-success" : "")" @onclick='() => Session.SignStep("tecnico")' disabled="@(!canSignTecnico)">
+                1. Visar Técnico (ITO) @(Session.Approvals.Tecnico ? "✓" : "")
+            </button>
+            <button type="button" class="btn btn-sm @(Session.Approvals.Control ? "btn-success" : "")" @onclick='() => Session.SignStep("control")' disabled="@(!canSignControl)">
+                2. Visar Control Interno @(Session.Approvals.Control ? "✓" : "")
+            </button>
+            <button type="button" class="btn btn-sm @(Session.Approvals.Daf ? "btn-success" : "")" @onclick='() => Session.SignStep("daf")' disabled="@(!canSignDaf)">
+                3. Imputar DAF @(Session.Approvals.Daf ? "✓" : "")
+            </button>
+            <button type="button" class="btn btn-sm @(Session.Approvals.Alcaldia ? "btn-success" : "")" @onclick='() => Session.SignStep("alcaldia")' disabled="@(!canSignAlcaldia)">
+                4. Decreto Alcaldía @(Session.Approvals.Alcaldia ? "✓" : "")
+            </button>
+            <button type="button" class="btn btn-sm btn-primary" @onclick="Session.FreezePeriod" disabled="@(!canFreeze)">
+                5. Congelar @Session.Catalogo.Periodo (SHA-256)
+            </button>
+        </div>
+
+        @if (Session.Frozen is not null)
+        {
+            <div class="callout callout-green mt-12">
+                <strong>Periodo @Session.Catalogo.Periodo congelado e inmutable</strong> (@Session.Frozen.Fecha por @Session.Frozen.CerradoPor):
+                <div class="hash-box mt-8">SHA-256: @Session.Frozen.HashSha256</div>
+            </div>
+
+            @if (Session.NotaCredito is null)
+            {
+                <div class="card mt-12" style="background:var(--surface-subtle);">
+                    <div class="card-title mb-12">Seguimiento Post-Objeción — Nota de Crédito CGE</div>
+                    <div class="flex-row">
+                        <input type="text" @bind="NcFolio" placeholder="Ej. NC-CGE-2027-01-442" style="max-width:240px; padding:7px 10px; border:1px solid var(--border-strong); border-radius:8px;" />
+                        <input type="number" @bind="NcMonto" style="max-width:160px; padding:7px 10px; border:1px solid var(--border-strong); border-radius:8px;" />
+                        <button type="button" class="btn btn-success btn-sm" @onclick="() => Session.RegisterNotaCredito(NcFolio, NcMonto)">
+                            Registrar Nota de Crédito y Cerrar
+                        </button>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="callout callout-blue mt-12">
+                    <strong>CERRADO_DEFINITIVO:</strong> Nota de Crédito <code>@Session.NotaCredito.Folio</code> por <strong>@Fmt.Clp(Session.NotaCredito.Monto)</strong> registrada el @Session.NotaCredito.Fecha.
+                </div>
+            }
+        }
+    </div>
+
+    <div class="expediente-sheet">
+        <div class="expediente-head">
+            <div>
+                <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); font-weight:700;">Expediente de Contrapropuesta de Pago</div>
+                <h3 style="font-size:20px; margin-top:2px;">@Session.Catalogo.Comuna → @Session.Catalogo.Distribuidora</h3>
+                <div style="font-size:12.5px; color:var(--text-muted);">Periodo: <strong>@Session.Catalogo.Periodo</strong> · Factura ref.: <strong>@Session.Catalogo.FolioDte</strong> · Modo: <strong>@Session.Mode</strong></div>
+            </div>
+            <div style="text-align:right;">
+                <span class="traffic-pill traffic-@m.Semaforo.ToLowerInvariant()">@m.SemaforoLabel</span>
+                <div style="font-size:11px; color:var(--text-muted); margin-top:6px;">Respaldo: D.S. N° 1/2022 · SEC TE-2 · CGR</div>
+            </div>
+        </div>
+
+        <div class="grid grid-4 mb-12">
+            <div class="kpi-card"><div class="kpi-label">Monto Facturado</div><div class="kpi-value">@Fmt.Clp(m.TotalFacturado)</div></div>
+            <div class="kpi-card kpi-green"><div class="kpi-label">Monto Aceptado</div><div class="kpi-value">@Fmt.Clp(m.TotalTeorico)</div></div>
+            <div class="kpi-card kpi-red"><div class="kpi-label">Monto Objetado / Retenido</div><div class="kpi-value">@Fmt.Clp(Math.Max(0, m.BrechaClp))</div></div>
+            <div class="kpi-card"><div class="kpi-label">Diferencia %</div><div class="kpi-value">@Fmt.Num(m.BrechaClpPct, 1)%</div></div>
+        </div>
+
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Poste / Circuito</th>
+                        <th class="num">kWh Teór. / Fact.</th>
+                        <th class="num">W Cat. / Cob.</th>
+                        <th>Causal / Observación</th>
+                        <th class="num">Monto Objetado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (itemRows.Count == 0)
+                    {
+                        <tr><td colspan="5" style="text-align:center; padding:14px; color:var(--text-muted);">Sin diferencias en el modo actual.</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var r in itemRows)
+                        {
+                            <tr>
+                                <td><strong>@r.Poste.PosteId</strong> · @r.Poste.CircuitoId</td>
+                                <td class="num">@Fmt.Num(r.KwhTeorRaw) / @Fmt.Num(r.KwhCobRaw)</td>
+                                <td class="num">@(r.Poste.PotenciaCatastroW)W / @(r.Poste.PotenciaCobradaRefW)W</td>
+                                <td>@string.Join("; ", r.Alertas.Select(a => a.Titulo))</td>
+                                <td class="num" style="font-weight:700; color:var(--red);">@Fmt.Clp(Math.Max(0, r.BrechaClp))</td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+        <p style="font-size:11px; color:var(--text-muted); margin-top:14px;">
+            Documento generado por <strong>Luminaria (.NET 10 / Blazor Server)</strong>. En <code>Modo Laboratorio / Demo</code> ningún monto tiene validez de decreto real.
+        </p>
+    </div>
+</div>
+
+@code {
+    private string NcFolio { get; set; } = "NC-CGE-2027-01-442";
+    private int NcMonto { get; set; }
+
+    protected override void OnInitialized()
+    {
+        NcMonto = Math.Max(0, Session.GetResumen().BrechaClp);
+        Session.OnChange += HandleChange;
+    }
+
+    private void HandleChange() => InvokeAsync(StateHasChanged);
+
+    private async Task PrintAsync() => await JS.InvokeVoidAsync("luminariaInterop.printPage");
+
+    private async Task ExportCsvAsync(ResumenCalculo m)
+    {
+        var csv = Session.BuildCsvExport(m);
+        await JS.InvokeVoidAsync("luminariaInterop.downloadFile", $"contrapropuesta_{Session.Catalogo.Periodo}.csv", csv, "text/csv;charset=utf-8");
+    }
+
+    private async Task ExportJsonAsync(ResumenCalculo m)
+    {
+        var json = Session.BuildJsonExport(m);
+        await JS.InvokeVoidAsync("luminariaInterop.downloadFile", $"contrapropuesta_{Session.Catalogo.Periodo}.json", json, "application/json");
+    }
+
+    public void Dispose() => Session.OnChange -= HandleChange;
+}

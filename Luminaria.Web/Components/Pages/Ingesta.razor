@@ -1,0 +1,64 @@
+@page "/ingesta"
+@implements IDisposable
+@inject LuminariaSessionService Session
+
+<div class="stack">
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <div class="card-title">Importación controlada de lotes (CSV / GeoJSON)</div>
+                <div class="card-subtitle">Valida columnas obligatorias, coordenadas, duplicados y <code>estado_verificacion</code> desde C# (<code>InputFile</code>).</div>
+            </div>
+        </div>
+        <div class="dropzone">
+            <div style="font-size:14px; font-weight:700;">Selecciona un archivo CSV / JSON / GeoJSON</div>
+            <div style="font-size:12px; color:var(--text-muted);">Columnas mínimas CSV: <code>poste_id, lat, lon, tecnologia, potencia_w, estado_verificacion</code></div>
+            <div class="flex-row mt-8">
+                <InputFile OnChange="HandleFileSelected" accept=".csv,.json,.geojson" style="font-size:12px;" />
+                <button type="button" class="btn btn-primary btn-sm" @onclick="Session.ValidateDemoBatch">
+                    Probar con lote demo (1 válido, 1 duplicado, 1 inválido)
+                </button>
+            </div>
+        </div>
+
+        @if (Session.UltimaIngesta is not null)
+        {
+            var res = Session.UltimaIngesta;
+            <div class="grid grid-2 mt-16">
+                <div class="kpi-card kpi-green"><div class="kpi-label">Filas aceptadas (@res.Archivo)</div><div class="kpi-value">@res.Aceptadas.Count</div></div>
+                <div class="kpi-card kpi-red"><div class="kpi-label">Filas rechazadas</div><div class="kpi-value">@res.Rechazadas.Count</div></div>
+            </div>
+            <div class="table-wrap mt-12">
+                <table class="data-table">
+                    <thead><tr><th>Estado</th><th>Poste ID</th><th>Detalle / Motivo</th></tr></thead>
+                    <tbody>
+                        @foreach (var a in res.Aceptadas)
+                        {
+                            <tr><td><span class="badge badge-green">ACEPTADA</span></td><td><strong>@a.PosteId</strong></td><td>@a.Detalle</td></tr>
+                        }
+                        @foreach (var r in res.Rechazadas)
+                        {
+                            <tr><td><span class="badge badge-red">RECHAZADA</span></td><td><strong>@r.PosteId</strong></td><td>@r.Motivo</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    protected override void OnInitialized() => Session.OnChange += HandleChange;
+    private void HandleChange() => InvokeAsync(StateHasChanged);
+
+    private async Task HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        using var stream = file.OpenReadStream(maxAllowedSize: 2 * 1024 * 1024);
+        using var reader = new StreamReader(stream);
+        var content = await reader.ReadToEndAsync();
+        Session.ValidateUploadedFile(file.Name, content);
+    }
+
+    public void Dispose() => Session.OnChange -= HandleChange;
+}

@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Luminaria — Control y Conciliación de Alumbrado Público (Maqueta MVP)</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ========== PANTALLA LOGIN ========== -->
+  <section id="login-screen" class="login-screen" aria-label="Inicio de sesión">
+    <div class="login-shell">
+      <div class="login-brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 18h6" />
+            <path d="M10 22h4" />
+            <path d="M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z" />
+          </svg>
+        </div>
+        <div>
+          <span class="eyebrow">Ilustre Municipalidad de Iquique · Maqueta MVP</span>
+          <h1>Luminaria</h1>
+          <p class="login-subtitle">
+            Control, simulación y conciliación de facturación de alumbrado público
+            con trazabilidad auditable para Control Interno y Contraloría (CGR).
+          </p>
+        </div>
+
+        <div class="login-highlights">
+          <div class="login-pill">
+            <strong>12 postes</strong>
+            <span>Seed oficial muestral</span>
+          </div>
+          <div class="login-pill">
+            <strong>D.S. N° 1/2022</strong>
+            <span>Norma Lumínica + TE-2</span>
+          </div>
+          <div class="login-pill">
+            <strong>3-Way Match</strong>
+            <span>Catastro vs. Contrato vs. CGE</span>
+          </div>
+        </div>
+
+        <p class="login-disclaimer">
+          Maqueta en <strong>HTML5 + CSS nativo + Leaflet</strong> (traducción 1:1 a Blazor Server / Razor Components).
+          Los registros de postes y facturas son <code>SIMULACION_REGLAMENTADA</code>; la población INE (<code>199.587 hab.</code>) es referencia oficial.
+        </p>
+      </div>
+
+      <div class="login-card">
+        <div class="card-header-compact">
+          <h2>Iniciar sesión (Modo Demo MVP)</h2>
+          <p>Selecciona un perfil municipal precargado o ingresa con las credenciales de prueba.</p>
+        </div>
+
+        <form id="login-form" class="login-form" autocomplete="off">
+          <label class="field">
+            <span>Perfil municipal</span>
+            <select id="login-user-select" required></select>
+          </label>
+          <label class="field">
+            <span>Correo institucional</span>
+            <input id="login-email" type="email" readonly />
+          </label>
+          <label class="field">
+            <span>Clave demo</span>
+            <input id="login-password" type="password" value="demo-mvp-2026" />
+          </label>
+          <button type="submit" class="btn btn-primary btn-block">Ingresar a Luminaria</button>
+        </form>
+
+        <div class="login-role-grid" id="login-role-grid" aria-label="Acceso rápido por rol"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== APP SHELL ========== -->
+  <div id="app-shell" class="app-shell hidden">
+    <!-- Sidebar -->
+    <aside id="sidebar" class="sidebar" aria-label="Navegación principal">
+      <div class="sidebar-brand">
+        <div class="brand-mark brand-mark-sm" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 18h6" /><path d="M10 22h4" />
+            <path d="M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z" />
+          </svg>
+        </div>
+        <div>
+          <div class="sidebar-title">Luminaria</div>
+          <div class="sidebar-sub">Iquique · Periodo 2026-12</div>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebar-nav">
+        <div class="nav-group-label">Resumen Ejecutivo</div>
+        <button class="nav-item active" data-view="home">
+          <span class="nav-badge">G</span>
+          <span class="nav-text">Portada Alcalde</span>
+        </button>
+
+        <div class="nav-group-label">Catastro y Cálculo</div>
+        <button class="nav-item" data-view="zonas">
+          <span class="nav-badge">B</span>
+          <span class="nav-text">Territorio y Población</span>
+        </button>
+        <button class="nav-item" data-view="mapa">
+          <span class="nav-badge">C</span>
+          <span class="nav-text">Mapa y Simulador</span>
+        </button>
+        <button class="nav-item" data-view="calculo">
+          <span class="nav-badge">D</span>
+          <span class="nav-text">Parámetros y Totales</span>
+        </button>
+        <button class="nav-item" data-view="ingesta">
+          <span class="nav-badge">H</span>
+          <span class="nav-text">Ingesta CSV / GeoJSON</span>
+        </button>
+
+        <div class="nav-group-label">Auditoría y Pago</div>
+        <button class="nav-item" data-view="conciliacion">
+          <span class="nav-badge">E</span>
+          <span class="nav-text">3-Way Match y Alertas</span>
+          <span class="nav-count" id="nav-alert-count">0</span>
+        </button>
+        <button class="nav-item" data-view="contrapropuesta">
+          <span class="nav-badge">F</span>
+          <span class="nav-text">Contrapropuesta y Cierre</span>
+        </button>
+
+        <div class="nav-group-label">Gobernanza y PRD</div>
+        <button class="nav-item" data-view="auditoria">
+          <span class="nav-badge">A</span>
+          <span class="nav-text">Roles y Bitácora</span>
+        </button>
+        <button class="nav-item" data-view="criterios">
+          <span class="nav-badge">QA</span>
+          <span class="nav-text">Criterios y Sprints</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="user-card">
+          <div class="user-avatar" id="user-avatar">AL</div>
+          <div class="user-meta">
+            <div class="user-name" id="user-name">Alcaldía</div>
+            <div class="user-role" id="user-role">ALCALDIA_VISACION</div>
+          </div>
+        </div>
+        <button id="btn-logout" class="btn btn-ghost btn-sm btn-block">Cerrar sesión</button>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="btn-menu" class="btn-icon mobile-only" aria-label="Abrir menú">☰</button>
+          <div>
+            <div class="breadcrumb" id="topbar-breadcrumb">Módulo G · Vista Ejecutiva</div>
+            <h2 class="page-title" id="topbar-title">Portada Ejecutiva — Decisión Mensual</h2>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="mode-switch" role="group" aria-label="Modo de cálculo">
+            <button id="mode-demo" class="mode-btn active" type="button">Laboratorio / Demo</button>
+            <button id="mode-real" class="mode-btn" type="button">Auditoría Real</button>
+          </div>
+          <span class="status-chip" id="period-status-chip">CONCILIADO</span>
+          <span class="traffic-pill traffic-red" id="topbar-semaphore">SEMÁFORO ROJO</span>
+        </div>
+      </header>
+
+      <!-- Mode banner -->
+      <div id="mode-banner" class="mode-banner banner-demo">
+        <strong>Modo Laboratorio / Demo activo:</strong> incluye registros <code>SIMULACION_REGLAMENTADA</code> (12 postes ficticios de Iquique) para demostrar el flujo completo. Estos montos <strong>no son exigibles</strong> en un decreto real.
+      </div>
+
+      <main class="content" id="content">
+        <!-- ===== VIEW: HOME / ALCALDE ===== -->
+        <section class="view active" id="view-home" data-view="home">
+          <div id="home-container"></div>
+        </section>
+
+        <!-- ===== VIEW: B - TERRITORIO Y POBLACIÓN ===== -->
+        <section class="view" id="view-zonas" data-view="zonas">
+          <div id="zonas-container"></div>
+        </section>
+
+        <!-- ===== VIEW: C - MAPA, CATASTRO Y SIMULADOR ===== -->
+        <section class="view" id="view-mapa" data-view="mapa">
+          <div id="mapa-container"></div>
+        </section>
+
+        <!-- ===== VIEW: D - CÁLCULO Y PARÁMETROS ===== -->
+        <section class="view" id="view-calculo" data-view="calculo">
+          <div id="calculo-container"></div>
+        </section>
+
+        <!-- ===== VIEW: E - 3-WAY MATCH ===== -->
+        <section class="view" id="view-conciliacion" data-view="conciliacion">
+          <div id="conciliacion-container"></div>
+        </section>
+
+        <!-- ===== VIEW: F - CONTRAPROPUESTA Y CONGELAMIENTO ===== -->
+        <section class="view" id="view-contrapropuesta" data-view="contrapropuesta">
+          <div id="contrapropuesta-container"></div>
+        </section>
+
+        <!-- ===== VIEW: A - ROLES Y BITÁCORA ===== -->
+        <section class="view" id="view-auditoria" data-view="auditoria">
+          <div id="auditoria-container"></div>
+        </section>
+
+        <!-- ===== VIEW: H - INGESTA ===== -->
+        <section class="view" id="view-ingesta" data-view="ingesta">
+          <div id="ingesta-container"></div>
+        </section>
+
+        <!-- ===== VIEW: QA - CRITERIOS Y SPRINTS ===== -->
+        <section class="view" id="view-criterios" data-view="criterios">
+          <div id="criterios-container"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,90 @@
+@page "/zonas"
+@implements IDisposable
+@inject LuminariaSessionService Session
+@inject NavigationManager Nav
+
+@{
+    var m = Session.GetResumen();
+}
+
+<div class="stack">
+    <div class="grid grid-3">
+        <div class="kpi-card">
+            <div class="kpi-label">Población oficial Iquique (Censo 2024)</div>
+            <div class="kpi-value">@Fmt.Int(Session.Catalogo.PoblacionTotal) hab.</div>
+            <div class="kpi-sub">Urbana: @Fmt.Int(Session.Catalogo.PoblacionUrbana) · Rural: @Fmt.Int(Session.Catalogo.PoblacionRural) · <span class="badge badge-green">VERIFICADO_COMUNA</span></div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-label">Postes simulados distribuidos</div>
+            <div class="kpi-value">@m.Unicos.Count únicos</div>
+            <div class="kpi-sub">Proporcionales a la población en 5 macro-zonas</div>
+        </div>
+        <div class="kpi-card">
+            <div class="kpi-label">Ratio cobertura escala comunal</div>
+            <div class="kpi-value">70,1 lum.</div>
+            <div class="kpi-sub">Por cada 1.000 habitantes (sobre 14.000 ref.)</div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <div class="card-title">Matriz territorial y cobertura por macro-zona</div>
+                <div class="card-subtitle">Distingue los postes activos del prototipo frente a la escala comunal referencial (14.000).</div>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Macro-zona</th>
+                        <th class="num">Hab. est.</th>
+                        <th class="num">Postes únicos (demo)</th>
+                        <th class="num">kWh/mes (demo)</th>
+                        <th class="num">$ teórico (demo)</th>
+                        <th class="num">Lum. ref. (escala)</th>
+                        <th class="num">Lum / 1.000 hab.</th>
+                        <th>Trazabilidad</th>
+                        <th>Acción</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var z in Session.Catalogo.GetMacroZonas())
+                    {
+                        var zRows = m.Rows.Where(r => r.Poste.MacrozonaId == z.Id && string.IsNullOrEmpty(r.Poste.DuplicadoDe)).ToList();
+                        var zKwh = zRows.Sum(r => r.KwhTeorRaw);
+                        var zClp = zRows.Sum(r => r.EnergiaTeorClp + r.ApoyoTeorClp);
+                        var lum1000 = ((double)z.EscalaLuminariasRef / z.Poblacion) * 1000.0;
+                        <tr>
+                            <td>
+                                <strong>@z.Nombre</strong>
+                                <div style="font-size:11px; color:var(--text-muted);">@z.Nota</div>
+                            </td>
+                            <td class="num">@Fmt.Int(z.Poblacion)</td>
+                            <td class="num">@zRows.Count</td>
+                            <td class="num">@Fmt.Num(zKwh)</td>
+                            <td class="num">@Fmt.Clp(zClp)</td>
+                            <td class="num">@Fmt.Int(z.EscalaLuminariasRef)</td>
+                            <td class="num">@Fmt.Num(lum1000, 1)</td>
+                            <td><span class="badge badge-blue">@z.EstadoVerificacion</span></td>
+                            <td><button type="button" class="btn btn-sm" @onclick="() => IrAMapa(z.Id)">Ver en mapa</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@code {
+    protected override void OnInitialized() => Session.OnChange += HandleChange;
+    private void HandleChange() => InvokeAsync(StateHasChanged);
+
+    private void IrAMapa(string zoneId)
+    {
+        Session.PendingFocusZoneId = zoneId;
+        Nav.NavigateTo("mapa");
+    }
+
+    public void Dispose() => Session.OnChange -= HandleChange;
+}

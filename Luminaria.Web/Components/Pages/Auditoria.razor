@@ -1,0 +1,86 @@
+@page "/auditoria"
+@implements IDisposable
+@inject LuminariaSessionService Session
+
+<div class="stack">
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <div class="card-title">Matriz de roles municipales (RBAC simplificado MVP)</div>
+                <div class="card-subtitle">Sin SSO/MFA en el MVP: 7 perfiles demo para validar separación de funciones.</div>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Acción</th>
+                        @foreach (var u in Session.Catalogo.GetUsuarios())
+                        {
+                            <th style="text-align:center;">
+                                @u.Iniciales
+                                <div style="font-size:9px;">@u.Rol.Split('_')[0]</div>
+                            </th>
+                        }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var pm in Session.Catalogo.GetPermisos())
+                    {
+                        <tr>
+                            <td>@pm.Accion</td>
+                            @foreach (var u in Session.Catalogo.GetUsuarios())
+                            {
+                                <td style="text-align:center;">
+                                    @if (pm.Roles.Contains(u.Rol))
+                                    {
+                                        <span class="badge badge-green">✓</span>
+                                    }
+                                    else
+                                    {
+                                        <span style="color:#cbd5e1;">—</span>
+                                    }
+                                </td>
+                            }
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <div class="card-title">Bitácora forense inmutable (<code>audit_log</code> — append-only)</div>
+                <div class="card-subtitle">@Session.AuditLog.Count evento(s) registrado(s) en la sesión actual.</div>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr><th>Timestamp</th><th>Usuario</th><th>Rol</th><th>Acción</th><th>Entidad</th><th>Detalle</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var e in Session.AuditLog)
+                    {
+                        <tr>
+                            <td style="white-space:nowrap; font-family:var(--mono); font-size:11.5px;">@e.Timestamp</td>
+                            <td><strong>@e.Usuario</strong></td>
+                            <td><span class="badge badge-slate">@e.Rol</span></td>
+                            <td><span class="badge badge-blue">@e.Accion</span></td>
+                            <td><code>@e.Entidad</code></td>
+                            <td>@e.Detalle</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@code {
+    protected override void OnInitialized() => Session.OnChange += HandleChange;
+    private void HandleChange() => InvokeAsync(StateHasChanged);
+    public void Dispose() => Session.OnChange -= HandleChange;
+}

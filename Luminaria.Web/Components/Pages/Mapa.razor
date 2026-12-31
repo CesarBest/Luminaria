@@ -1,0 +1,406 @@
+@page "/mapa"
+@implements IDisposable
+@inject LuminariaSessionService Session
+@inject IJSRuntime JS
+
+@{
+    var m = Session.GetResumen();
+    var filtered = Filtrar(m);
+    var simRes = Session.GetSimResult();
+}
+
+<div class="stack">
+    <div class="grid grid-map">
+        <div class="card">
+            <div class="card-header">
+                <div>
+                    <div class="card-title">Mapa OpenStreetMap / Leaflet — Iquique (@filtered.Count postes visibles)</div>
+                    <div class="card-subtitle">Calles reales de Iquique · Postes ficticios distribuidos por población (<code>SIMULACION_REGLAMENTADA</code>).</div>
+                </div>
+                <button type="button" class="btn btn-sm" @onclick="VerTodaComuna">Ver toda la comuna</button>
+            </div>
+
+            <div class="layer-toggles">
+                <label><input type="checkbox" @bind="ShowZonas" @bind:after="RefreshMapAsync" /> Capa referencia macro-zonas</label>
+                <label><input type="checkbox" @bind="ShowCatastro" @bind:after="RefreshMapAsync" /> Capa catastro postes</label>
+                <label><input type="checkbox" @bind="ShowAlertas" @bind:after="RefreshMapAsync" /> Anillos de alerta crítica</label>
+            </div>
+
+            <div class="map-toolbar">
+                <label class="field">
+                    <span>Macro-zona</span>
+                    <select @bind="FiltroZona" @bind:after="OnZonaChangedAsync">
+                        <option value="TODAS">Todas</option>
+                        @foreach (var z in Session.Catalogo.GetMacroZonas())
+                        {
+                            <option value="@z.Id">@z.Nombre.Split('/')[0].Trim()</option>
+                        }
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Tecnología</span>
+                    <select @bind="FiltroTech" @bind:after="RefreshMapAsync">
+                        <option value="TODAS">Todas</option>
+                        <option value="LED">LED</option>
+                        <option value="LED_SOLAR">LED Solar</option>
+                        <option value="NO_LED">No LED (normal)</option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Propiedad</span>
+                    <select @bind="FiltroProp" @bind:after="RefreshMapAsync">
+                        <option value="TODAS">Todas</option>
+                        <option value="MUNICIPAL">Municipal</option>
+                        <option value="CGE">CGE</option>
+                    </select>
+                </label>
+                <label class="field">
+                    <span>Respaldo TE-2</span>
+                    <select @bind="FiltroTe2" @bind:after="RefreshMapAsync">
+                        <option value="TODAS">Todos</option>
+                        <option value="CON_TE2">Con TE-2</option>
+                        <option value="PENDIENTE">TE-2 Pendiente</option>
+                    </select>
+                </label>
+                <label class="field" style="flex:0; min-width:110px;">
+                    <span>&nbsp;</span>
+                    <label style="display:flex; gap:6px; align-items:center; height:34px; font-size:12px; cursor:pointer;">
+                        <input type="checkbox" @bind="SoloAlertas" @bind:after="RefreshMapAsync" /> Solo alertas
+                    </label>
+                </label>
+            </div>
+
+            <div id="blazor-leaflet-map" class="leaflet-box"></div>
+
+            <div class="map-legend">
+                <span><span class="dot" style="background:#15803d;"></span>LED operativo OK</span>
+                <span><span class="dot" style="background:#0284c7;"></span>LED Solar off-grid</span>
+                <span><span class="dot" style="background:#d97706;"></span>No LED / Advertencia</span>
+                <span><span class="dot" style="background:#b91c1c;"></span>Alerta crítica / Duplicado</span>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <div>
+                    <div class="card-title">Simulador de Poste (<code>SIM-POSTE</code>)</div>
+                    <div class="card-subtitle">Prueba un recambio (ej. Sodio 250W → LED 90W) sin tocar el catastro real.</div>
+                </div>
+                <span class="badge badge-blue">SIMULACIÓN</span>
+            </div>
+
+            <div class="stack" style="gap:10px;">
+                <label class="field">
+                    <span>Poste base</span>
+                    <select @bind="Session.SimInput.PosteRefId">
+                        @foreach (var p in Session.Postes.Where(x => string.IsNullOrEmpty(x.DuplicadoDe)))
+                        {
+                            <option value="@p.PosteId">@p.PosteId (@p.Subtipo @(p.PotenciaCatastroW)W)</option>
+                        }
+                    </select>
+                </label>
+                <div class="grid grid-2" style="gap:10px;">
+                    <label class="field">
+                        <span>Nueva tecnología</span>
+                        <select @bind="Session.SimInput.NuevaTecnologia">
+                            <option value="LED">LED (red)</option>
+                            <option value="LED_SOLAR">LED Solar (0 kWh red)</option>
+                            <option value="NO_LED">No LED</option>
+                        </select>
+                    </label>
+                    <label class="field">
+                        <span>Nueva potencia (W)</span>
+                        <input type="number" min="0" max="500" @bind="Session.SimInput.NuevaPotenciaW" disabled="@(Session.SimInput.NuevaTecnologia == "LED_SOLAR")" />
+                    </label>
+                </div>
+                <div class="grid grid-2" style="gap:10px;">
+                    <label class="field">
+                        <span>Horas / mes</span>
+                        <input type="number" min="30" max="720" @bind="Session.SimInput.HorasMes" />
+                    </label>
+                    <label class="field">
+                        <span>Propiedad poste</span>
+                        <select @bind="Session.SimInput.NuevaPropiedad">
+                            <option value="MUNICIPAL">MUNICIPAL ($0 apoyo)</option>
+                            <option value="CGE">CGE (@Fmt.Clp(Session.Params.ApoyoPosteCge) apoyo)</option>
+                        </select>
+                    </label>
+                </div>
+            </div>
+
+            <div class="sim-result">
+                <div class="sim-metric">
+                    <strong style="color:@(simRes.DeltaW <= 0 ? "var(--green)" : "var(--red)");">@(simRes.DeltaW > 0 ? "+" : "")@simRes.DeltaW W</strong>
+                    <span>Delta potencia (ΔW)</span>
+                </div>
+                <div class="sim-metric">
+                    <strong style="color:@(simRes.DeltaKwh <= 0 ? "var(--green)" : "var(--red)");">@(simRes.DeltaKwh > 0 ? "+" : "")@Fmt.Num(simRes.DeltaKwh, 1) kWh</strong>
+                    <span>Delta energía / mes</span>
+                </div>
+                <div class="sim-metric">
+                    <strong style="color:@(simRes.AhorroMes >= 0 ? "var(--green)" : "var(--red)");">@(simRes.AhorroMes >= 0 ? Fmt.Clp(simRes.AhorroMes) : "-" + Fmt.Clp(Math.Abs(simRes.AhorroMes)))</strong>
+                    <span>Ahorro estimado / mes</span>
+                </div>
+                <div class="sim-metric">
+                    <strong style="color:@(simRes.AhorroAno >= 0 ? "var(--green)" : "var(--red)");">@(simRes.AhorroAno >= 0 ? Fmt.Clp(simRes.AhorroAno) : "-" + Fmt.Clp(Math.Abs(simRes.AhorroAno)))</strong>
+                    <span>Ahorro proyectado / año</span>
+                </div>
+            </div>
+
+            <div class="callout @(Session.SimInput.NuevaTecnologia == "NO_LED" ? "callout-amber" : "callout-green") mt-12">
+                <strong>Impacto normativo:</strong>
+                @if (Session.SimInput.NuevaTecnologia == "NO_LED")
+                {
+                    <span>No cumple D.S. N° 1/2022 para recambio.</span>
+                }
+                else
+                {
+                    <span>Cumple D.S. N° 1/2022 (requiere luminaria certificada y actualizar trámite SEC TE-2 con instalador Clase A o B).</span>
+                }
+            </div>
+
+            <button type="button" class="btn btn-primary btn-block mt-12" @onclick="Session.RegisterSimScenario">
+                Registrar escenario en bitácora (sin tocar catastro)
+            </button>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <div class="card-title">Catastro tabular de postes (Base atómica de pago)</div>
+                <div class="card-subtitle">Mostrando @filtered.Count de @m.TotalElegibles registros elegibles en modo @Session.Mode.</div>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Poste ID</th>
+                        <th>Lugar / Coordenadas</th>
+                        <th>Tecnología</th>
+                        <th>Propiedad</th>
+                        <th class="num">Cat. (W)</th>
+                        <th class="num">Cob. CGE (W)</th>
+                        <th>TE-2</th>
+                        <th>Estado op.</th>
+                        <th>Auditoría</th>
+                        <th>Acción</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (filtered.Count == 0)
+                    {
+                        <tr><td colspan="10" style="text-align:center; color:var(--text-muted); padding:20px;">Sin postes para este filtro / modo.</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var r in filtered)
+                        {
+                            var p = r.Poste;
+                            var crit = r.Alertas.Any(a => a.Severidad == "CRITICA" && !a.Resuelta);
+                            var adv = r.Alertas.Any(a => a.Severidad == "ADVERTENCIA" && !a.Resuelta);
+                            var techBadge = p.Tecnologia == "LED" ? "badge-green" : p.Tecnologia == "LED_SOLAR" ? "badge-blue" : "badge-amber";
+                            <tr class="@(!string.IsNullOrEmpty(p.DuplicadoDe) ? "row-dup" : "")">
+                                <td>
+                                    <strong>@p.PosteId</strong>
+                                    @if (!string.IsNullOrEmpty(p.DuplicadoDe))
+                                    {
+                                        <div><span class="badge badge-red">DUP @p.DuplicadoDe</span></div>
+                                    }
+                                </td>
+                                <td>
+                                    @p.Direccion
+                                    <div style="font-size:11px; color:var(--text-muted);">@p.Lat.ToString("0.0000"), @p.Lon.ToString("0.0000")</div>
+                                </td>
+                                <td><span class="badge @techBadge">@p.Subtipo</span></td>
+                                <td>@p.Propiedad</td>
+                                <td class="num">@p.PotenciaCatastroW W</td>
+                                <td class="num" style="color:@(p.PotenciaCobradaRefW > p.PotenciaCatastroW ? "var(--red)" : "inherit"); font-weight:@(p.PotenciaCobradaRefW > p.PotenciaCatastroW ? "800" : "400");">@p.PotenciaCobradaRefW W</td>
+                                <td><span class="badge @(p.Te2Folio == "PENDIENTE" ? "badge-red" : "badge-slate")">@p.Te2Folio</span></td>
+                                <td><span class="badge @(p.EstadoOperativo == "APAGADA" ? "badge-amber" : "badge-green")">@p.EstadoOperativo</span></td>
+                                <td>
+                                    @if (crit)
+                                    {
+                                        <span class="badge badge-red">CRÍTICA</span>
+                                    }
+                                    else if (adv)
+                                    {
+                                        <span class="badge badge-amber">OBS.</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-green">OK</span>
+                                    }
+                                </td>
+                                <td>
+                                    <div class="flex-row" style="gap:4px;">
+                                        <button type="button" class="btn btn-sm" @onclick="() => PickSim(p)">Simular</button>
+                                        <button type="button" class="btn btn-sm" @onclick="() => FocusPosteAsync(p)">📍</button>
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@code {
+    private string FiltroZona { get; set; } = "TODAS";
+    private string FiltroTech { get; set; } = "TODAS";
+    private string FiltroProp { get; set; } = "TODAS";
+    private string FiltroTe2 { get; set; } = "TODAS";
+    private bool SoloAlertas { get; set; }
+    private bool ShowZonas { get; set; } = true;
+    private bool ShowCatastro { get; set; } = true;
+    private bool ShowAlertas { get; set; } = true;
+    private double? _focusLat;
+    private double? _focusLon;
+    private int? _focusZoom;
+    private bool _needsMapRefresh = true;
+
+    protected override void OnInitialized()
+    {
+        Session.OnChange += HandleChange;
+        if (!string.IsNullOrEmpty(Session.PendingFocusZoneId))
+        {
+            FiltroZona = Session.PendingFocusZoneId;
+            var z = Session.Catalogo.GetMacroZonas().FirstOrDefault(x => x.Id == Session.PendingFocusZoneId);
+            if (z is not null)
+            {
+                _focusLat = z.CentroLat;
+                _focusLon = z.CentroLon;
+                _focusZoom = z.Zoom;
+            }
+            Session.PendingFocusZoneId = null;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender || _needsMapRefresh)
+        {
+            _needsMapRefresh = false;
+            await RefreshMapAsync();
+        }
+    }
+
+    private void HandleChange()
+    {
+        _needsMapRefresh = true;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private List<CalculoPosteRow> Filtrar(ResumenCalculo m) => m.Rows.Where(r =>
+    {
+        var p = r.Poste;
+        if (FiltroZona != "TODAS" && p.MacrozonaId != FiltroZona) return false;
+        if (FiltroTech != "TODAS" && p.Tecnologia != FiltroTech) return false;
+        if (FiltroProp != "TODAS" && p.Propiedad != FiltroProp) return false;
+        if (FiltroTe2 == "CON_TE2" && p.Te2Folio == "PENDIENTE") return false;
+        if (FiltroTe2 == "PENDIENTE" && p.Te2Folio != "PENDIENTE") return false;
+        if (SoloAlertas && r.Alertas.Count == 0) return false;
+        return true;
+    }).ToList();
+
+    private async Task OnZonaChangedAsync()
+    {
+        if (FiltroZona == "TODAS")
+        {
+            _focusLat = -20.34;
+            _focusLon = -70.15;
+            _focusZoom = 11;
+        }
+        else
+        {
+            var z = Session.Catalogo.GetMacroZonas().FirstOrDefault(x => x.Id == FiltroZona);
+            if (z is not null)
+            {
+                _focusLat = z.CentroLat;
+                _focusLon = z.CentroLon;
+                _focusZoom = z.Zoom;
+            }
+        }
+        await RefreshMapAsync();
+    }
+
+    private async Task VerTodaComuna()
+    {
+        await JS.InvokeVoidAsync("luminariaInterop.fitView", -20.34, -70.15, 11);
+    }
+
+    private async Task FocusPosteAsync(PosteLuminaria p)
+    {
+        await JS.InvokeVoidAsync("luminariaInterop.fitView", p.Lat, p.Lon, 17);
+    }
+
+    private void PickSim(PosteLuminaria p)
+    {
+        Session.SimInput.PosteRefId = p.PosteId;
+        Session.SimInput.NuevaPropiedad = p.Propiedad;
+    }
+
+    private async Task RefreshMapAsync()
+    {
+        var m = Session.GetResumen();
+        var filtered = Filtrar(m);
+
+        var zonasDto = Session.Catalogo.GetMacroZonas().Select(z => new MapZonaDto
+        {
+            Id = z.Id,
+            Nombre = z.Nombre,
+            Lat = z.CentroLat,
+            Lon = z.CentroLon,
+            Radius = z.Id == "MZ-CS" ? 3000 : 750,
+            Color = z.Color,
+            PoblacionTexto = Fmt.Int(z.Poblacion),
+            Nota = z.Nota
+        }).ToList();
+
+        var postesDto = filtered.Select(r =>
+        {
+            var p = r.Poste;
+            var hasCrit = r.Alertas.Any(a => a.Severidad == "CRITICA" && !a.Resuelta);
+            var hasAdv = r.Alertas.Any(a => a.Severidad == "ADVERTENCIA" && !a.Resuelta);
+            var color = hasCrit ? "#b91c1c"
+                : p.Tecnologia == "LED_SOLAR" ? "#0284c7"
+                : (hasAdv || p.Tecnologia == "NO_LED") ? "#d97706"
+                : "#15803d";
+            return new MapPosteDto
+            {
+                PosteId = p.PosteId,
+                Direccion = p.Direccion,
+                Lat = p.Lat,
+                Lon = p.Lon,
+                Subtipo = p.Subtipo,
+                Tecnologia = p.Tecnologia,
+                Propiedad = p.Propiedad,
+                PotenciaCatastroW = p.PotenciaCatastroW,
+                PotenciaCobradaRefW = p.PotenciaCobradaRefW,
+                Te2Folio = p.Te2Folio,
+                CumpleDs1 = p.CumpleDs1,
+                EstadoOperativo = p.EstadoOperativo,
+                DuplicadoDe = p.DuplicadoDe,
+                KwhTeorTexto = Fmt.Num(r.KwhTeorRaw),
+                EnergiaTeorTexto = Fmt.Clp(r.EnergiaTeorClp),
+                Color = color,
+                HasCrit = hasCrit,
+                AlertasResumen = string.Join(" · ", r.Alertas.Select(a => a.Titulo))
+            };
+        }).ToList();
+
+        await JS.InvokeVoidAsync("luminariaInterop.initOrUpdateMap",
+            "blazor-leaflet-map", zonasDto, postesDto,
+            ShowZonas, ShowCatastro, ShowAlertas,
+            _focusLat, _focusLon, _focusZoom);
+
+        _focusLat = null;
+        _focusLon = null;
+        _focusZoom = null;
+    }
+
+    public void Dispose() => Session.OnChange -= HandleChange;
+}

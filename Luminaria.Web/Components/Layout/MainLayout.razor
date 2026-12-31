@@ -1,0 +1,180 @@
+﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject LuminariaSessionService Session
+@inject NavigationManager Nav
+
+@if (Session.CurrentUser is null)
+{
+    <LoginView />
+}
+else
+{
+    var m = Session.GetResumen();
+    var meta = GetMeta();
+
+    <div class="app-shell">
+        <aside class="sidebar @(MenuOpen ? "open" : "")" aria-label="Navegación principal">
+            <div class="sidebar-brand">
+                <div class="brand-mark brand-mark-sm" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 18h6" /><path d="M10 22h4" />
+                        <path d="M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z" />
+                    </svg>
+                </div>
+                <div>
+                    <div class="sidebar-title">Luminaria</div>
+                    <div class="sidebar-sub">Iquique · Periodo @Session.Catalogo.Periodo</div>
+                </div>
+            </div>
+
+            <nav class="sidebar-nav">
+                <div class="nav-group-label">Resumen Ejecutivo</div>
+                <NavLink class="nav-item" href="" Match="NavLinkMatch.All" @onclick="CloseMenu">
+                    <span class="nav-badge">G</span>
+                    <span class="nav-text">Portada Alcalde</span>
+                </NavLink>
+
+                <div class="nav-group-label">Catastro y Cálculo</div>
+                <NavLink class="nav-item" href="zonas" @onclick="CloseMenu">
+                    <span class="nav-badge">B</span>
+                    <span class="nav-text">Territorio y Población</span>
+                </NavLink>
+                <NavLink class="nav-item" href="mapa" @onclick="CloseMenu">
+                    <span class="nav-badge">C</span>
+                    <span class="nav-text">Mapa y Simulador</span>
+                </NavLink>
+                <NavLink class="nav-item" href="calculo" @onclick="CloseMenu">
+                    <span class="nav-badge">D</span>
+                    <span class="nav-text">Parámetros y Totales</span>
+                </NavLink>
+                <NavLink class="nav-item" href="ingesta" @onclick="CloseMenu">
+                    <span class="nav-badge">H</span>
+                    <span class="nav-text">Ingesta CSV / GeoJSON</span>
+                </NavLink>
+
+                <div class="nav-group-label">Auditoría y Pago</div>
+                <NavLink class="nav-item" href="conciliacion" @onclick="CloseMenu">
+                    <span class="nav-badge">E</span>
+                    <span class="nav-text">3-Way Match y Alertas</span>
+                    @if (m.CriticasAbiertas.Count > 0)
+                    {
+                        <span class="nav-count">@m.CriticasAbiertas.Count</span>
+                    }
+                </NavLink>
+                <NavLink class="nav-item" href="contrapropuesta" @onclick="CloseMenu">
+                    <span class="nav-badge">F</span>
+                    <span class="nav-text">Contrapropuesta y Cierre</span>
+                </NavLink>
+
+                <div class="nav-group-label">Gobernanza y PRD</div>
+                <NavLink class="nav-item" href="auditoria" @onclick="CloseMenu">
+                    <span class="nav-badge">A</span>
+                    <span class="nav-text">Roles y Bitácora</span>
+                </NavLink>
+                <NavLink class="nav-item" href="criterios" @onclick="CloseMenu">
+                    <span class="nav-badge">QA</span>
+                    <span class="nav-text">Criterios y Sprints</span>
+                </NavLink>
+            </nav>
+
+            <div class="sidebar-footer">
+                <div class="user-card">
+                    <div class="user-avatar">@Session.CurrentUser.Iniciales</div>
+                    <div class="user-meta">
+                        <div class="user-name">@Session.CurrentUser.Nombre</div>
+                        <div class="user-role">@Session.CurrentUser.Rol</div>
+                    </div>
+                </div>
+                <button type="button" class="btn btn-ghost btn-sm btn-block" @onclick="Session.ResetDemo">Reiniciar demo</button>
+                <button type="button" class="btn btn-ghost btn-sm btn-block" @onclick="Session.Logout">Cerrar sesión</button>
+            </div>
+        </aside>
+
+        <div class="main-wrap">
+            <header class="topbar">
+                <div class="topbar-left">
+                    <button type="button" class="btn-icon mobile-only" @onclick="() => MenuOpen = !MenuOpen" aria-label="Abrir menú">☰</button>
+                    <div>
+                        <div class="breadcrumb">@meta.Bc</div>
+                        <h2 class="page-title">@meta.Title</h2>
+                    </div>
+                </div>
+
+                <div class="topbar-right">
+                    <div class="mode-switch" role="group" aria-label="Modo de cálculo">
+                        <button type="button" class="mode-btn @(Session.Mode == "DEMO" ? "active" : "")" @onclick='() => Session.SetMode("DEMO")'>
+                            Laboratorio / Demo
+                        </button>
+                        <button type="button" class="mode-btn @(Session.Mode == "REAL" ? "real-active" : "")" @onclick='() => Session.SetMode("REAL")'>
+                            Auditoría Real
+                        </button>
+                    </div>
+                    <span class="status-chip">@m.EstadoPeriodo</span>
+                    <span class="traffic-pill traffic-@m.Semaforo.ToLowerInvariant()">
+                        SEMÁFORO @(m.Semaforo == "GREEN" ? "VERDE" : m.Semaforo == "AMBER" ? "AMARILLO" : "ROJO")
+                    </span>
+                </div>
+            </header>
+
+            <div class="mode-banner @(Session.Mode == "DEMO" ? "banner-demo" : "banner-real")">
+                @if (Session.Mode == "DEMO")
+                {
+                    <span><strong>Modo Laboratorio / Demo (.NET 10 Blazor Server):</strong> visualiza <code>@m.TotalVisibles</code> postes ficticios distribuidos por población en Iquique (<code>SIMULACION_REGLAMENTADA</code>). No son exigibles en un decreto real.</span>
+                }
+                else
+                {
+                    <span><strong>Modo Auditoría Real activo:</strong> excluye automáticamente <code>@m.ExcluidosPorOrigen</code> registro(s) no verificados. Solo suma <code>VERIFICADO_COMUNA</code> en el monto exigible (<code>@Fmt.Clp(m.TotalTeorico)</code>).</span>
+                }
+            </div>
+
+            <main class="content">
+                @Body
+            </main>
+        </div>
+    </div>
+}
+
+@if (!string.IsNullOrEmpty(Session.ToastMessage))
+{
+    <div class="toast" role="status" aria-live="polite">
+        <span>@Session.ToastMessage</span>
+        <button type="button" class="btn btn-sm btn-ghost" style="padding:2px 6px;" @onclick="Session.ClearToast">✕</button>
+    </div>
+}
+
+@code {
+    private bool MenuOpen { get; set; }
+
+    protected override void OnInitialized()
+    {
+        Session.OnChange += HandleStateChanged;
+        Nav.LocationChanged += HandleLocationChanged;
+    }
+
+    private void HandleStateChanged() => InvokeAsync(StateHasChanged);
+    private void HandleLocationChanged(object? sender, LocationChangedEventArgs e) => InvokeAsync(StateHasChanged);
+    private void CloseMenu() => MenuOpen = false;
+
+    private (string Bc, string Title) GetMeta()
+    {
+        var path = Nav.ToBaseRelativePath(Nav.Uri).Split('?')[0].Trim('/').ToLowerInvariant();
+        return path switch
+        {
+            "zonas" => ("Módulo B · Territorio", "Macro-Zonas y Población (INE)"),
+            "mapa" => ("Módulo C · OpenStreetMap + SIM-POSTE", "Mapa Interactivo Leaflet y Simulador"),
+            "calculo" => ("Módulo D · Motor Financiero", "Parámetros, Sumas y Totales Teóricos"),
+            "conciliacion" => ("Módulo E · 3-Way Match", "Conciliación contra Factura CGE y Alertas"),
+            "contrapropuesta" => ("Módulo F · Auditoría y Cierre", "Contrapropuesta, Firmas y Congelamiento"),
+            "auditoria" => ("Módulo A · Gobernanza", "Acceso, Roles y Bitácora Forense"),
+            "ingesta" => ("Módulo H · Carga Controlada", "Ingesta de Plantillas CSV / GeoJSON"),
+            "criterios" => ("QA & Hoja de Ruta", "Criterios de Aceptación, Pruebas y Sprints"),
+            _ => ("Módulo G · Vista Ejecutiva", "Portada Ejecutiva — Decisión del Alcalde")
+        };
+    }
+
+    public void Dispose()
+    {
+        Session.OnChange -= HandleStateChanged;
+        Nav.LocationChanged -= HandleLocationChanged;
+    }
+}

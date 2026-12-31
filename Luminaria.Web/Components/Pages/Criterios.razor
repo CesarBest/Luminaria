@@ -1,0 +1,48 @@
+@page "/criterios"
+@inject LuminariaSessionService Session
+
+<div class="stack">
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <div class="card-title">Pruebas de auditoría y criterios de aceptación (PRD v2.1)</div>
+                <div class="card-subtitle">Las 8 pruebas obligatorias verificables directamente en esta app Blazor Server.</div>
+            </div>
+            <span class="badge badge-blue">.NET 10 + Blazor Server</span>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead><tr><th>ID</th><th>Prueba</th><th>Módulo</th><th>Regla verificable</th></tr></thead>
+                <tbody>
+                    @foreach (var c in Session.Catalogo.GetCriteriosPrd())
+                    {
+                        <tr>
+                            <td><code>@c.Id</code></td>
+                            <td><strong>@c.Titulo</strong></td>
+                            <td><span class="badge badge-slate">@c.Modulo</span></td>
+                            <td>@c.Regla</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="grid grid-2">
+        @foreach (var sp in Session.Catalogo.GetSprints())
+        {
+            <div class="card">
+                <div class="card-header">
+                    <div class="card-title">@sp.Nombre</div>
+                    <span class="badge badge-blue">Módulos @sp.Modulos</span>
+                </div>
+                <ul style="margin:0; padding-left:18px; line-height:1.8; font-size:12.5px;">
+                    @foreach (var t in sp.Tareas)
+                    {
+                        <li>@t</li>
+                    }
+                </ul>
+            </div>
+        }
+    </div>
+</div>

@@ -1,0 +1,22 @@
+# .NET / Visual Studio 2026
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+TestResults/
+artifacts/
+*.log
+
+# Config local sensible (cuando se agregue SQL Server)
+appsettings.Local.json
+appsettings.*.local.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

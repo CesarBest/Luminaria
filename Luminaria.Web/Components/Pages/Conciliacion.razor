@@ -1,0 +1,137 @@
+@page "/conciliacion"
+@implements IDisposable
+@inject LuminariaSessionService Session
+
+@{
+    var m = Session.GetResumen();
+    var filtered = m.TodasAlertas.Where(a => Filter switch
+    {
+        "CRITICA" => a.Severidad == "CRITICA",
+        "ADVERTENCIA" => a.Severidad == "ADVERTENCIA",
+        "ABIERTAS" => !a.Resuelta,
+        _ => true
+    }).ToList();
+}
+
+<div class="stack">
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <div class="card-title">Cruce 3-Way Match — Factura @Session.Catalogo.FolioDte</div>
+                <div class="card-subtitle">Catastro real vs. Contrato/Tarifa vigente vs. Factura CGE.</div>
+            </div>
+            <div class="flex-row">
+                <button type="button" class="btn @(Session.Params.EstresFacturaPct >= 50 ? "btn-danger" : "btn-sm")" @onclick="Session.ToggleStress55">
+                    @(Session.Params.EstresFacturaPct >= 50 ? "Desactivar estrés +55%" : "Simular estrés +55% (TEST-02)")
+                </button>
+                <button type="button" class="btn btn-primary btn-sm" @onclick="Session.ResolveAllCriticalAlerts" disabled="@(Session.Frozen is not null || m.CriticasAbiertas.Count == 0)">
+                    Resolver todas las críticas (demo)
+                </button>
+            </div>
+        </div>
+        <div class="grid grid-4">
+            <div class="kpi-card">
+                <div class="kpi-label">Catastro Teórico (kWh)</div>
+                <div class="kpi-value">@Fmt.Num(m.KwhTeorTotal)</div>
+                <div class="kpi-sub">@Fmt.Clp(m.TotalTeorico)</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-label">Factura CGE (kWh)</div>
+                <div class="kpi-value">@Fmt.Num(m.KwhCobTotal)</div>
+                <div class="kpi-sub">@Fmt.Clp(m.TotalFacturado)</div>
+            </div>
+            <div class="kpi-card @(m.BrechaClp > 0 ? "kpi-red" : "kpi-green")">
+                <div class="kpi-label">Brecha Total</div>
+                <div class="kpi-value">@(m.BrechaClp > 0 ? "+" : "")@Fmt.Clp(m.BrechaClp)</div>
+                <div class="kpi-sub">@(m.BrechaKwh >= 0 ? "+" : "")@Fmt.Num(m.BrechaKwh) kWh (@Fmt.Num(m.BrechaPct, 1)%)</div>
+            </div>
+            <div class="kpi-card @(m.CriticasAbiertas.Count > 0 ? "kpi-red" : "kpi-green")">
+                <div class="kpi-label">Alertas Críticas Abiertas</div>
+                <div class="kpi-value">@m.CriticasAbiertas.Count</div>
+                <div class="kpi-sub">@m.AdvAbiertas.Count advertencia(s)</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <div class="card-title">Bandeja de alertas de auditoría (@filtered.Count)</div>
+                <div class="card-subtitle">Las alertas <strong>CRÍTICAS</strong> abiertas bloquean el decreto hasta respaldarse con acta (o usar el botón demo superior).</div>
+            </div>
+            <select @bind="Filter" class="btn btn-sm" style="padding:5px 8px;">
+                <option value="TODAS">Todas</option>
+                <option value="ABIERTAS">Solo abiertas</option>
+                <option value="CRITICA">Solo críticas</option>
+                <option value="ADVERTENCIA">Solo advertencias</option>
+            </select>
+        </div>
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Severidad</th>
+                        <th>Poste / Alcance</th>
+                        <th>Hallazgo</th>
+                        <th class="num">Sobrecobro est.</th>
+                        <th>Estado</th>
+                        <th>Acción</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @if (filtered.Count == 0)
+                    {
+                        <tr><td colspan="6" style="text-align:center; padding:18px; color:var(--text-muted);">Sin alertas para este filtro.</td></tr>
+                    }
+                    else
+                    {
+                        @foreach (var a in filtered)
+                        {
+                            <tr>
+                                <td><span class="badge @(a.Severidad == "CRITICA" ? "badge-red" : "badge-amber")">@a.Severidad</span></td>
+                                <td><strong>@a.PosteId</strong></td>
+                                <td>
+                                    <strong>@a.Titulo</strong>
+                                    <div style="font-size:11.5px; color:var(--text-muted);">@a.Detalle</div>
+                                </td>
+                                <td class="num" style="font-weight:700; color:@(a.Sobrecobro > 0 ? "var(--red)" : "var(--text-muted)");">
+                                    @(a.Sobrecobro > 0 ? "+" + Fmt.Clp(a.Sobrecobro) : "—")
+                                </td>
+                                <td>
+                                    @if (a.Resuelta)
+                                    {
+                                        <span class="badge badge-green">RESUELTA</span>
+                                        <div style="font-size:10.5px; color:var(--text-muted);">@a.Acta</div>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-red">ABIERTA</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (a.Severidad == "CRITICA")
+                                    {
+                                        <button type="button" class="btn btn-sm" @onclick="() => Session.ToggleAlertResolution(a.Key)" disabled="@(Session.Frozen is not null)">
+                                            @(a.Resuelta ? "Reabrir" : "Respaldar acta")
+                                        </button>
+                                    }
+                                    else
+                                    {
+                                        <span style="font-size:11px; color:var(--text-muted);">Seguimiento</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+@code {
+    private string Filter { get; set; } = "TODAS";
+    protected override void OnInitialized() => Session.OnChange += HandleChange;
+    private void HandleChange() => InvokeAsync(StateHasChanged);
+    public void Dispose() => Session.OnChange -= HandleChange;
+}
